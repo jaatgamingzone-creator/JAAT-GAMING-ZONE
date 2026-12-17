@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>JAAT BATTLE ARENA</title>
+<style>
+:root{--cyan:#00f5ff;--pink:#ff2bd6;--lime:#b8ff3b;--bg:#070816}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 15%,#17204a 0,#070816 55%,#03040b 100%);color:#fff;font-family:system-ui,Segoe UI,Arial,sans-serif;min-height:100vh;display:flex;justify-content:center;align-items:center;padding:14px}
+.wrap{width:min(960px,100%)}header{text-align:center;margin-bottom:12px}h1{margin:0;font-size:clamp(25px,5vw,42px);letter-spacing:3px;color:var(--cyan);text-shadow:0 0 9px #00d9ff,0 0 24px #0077ff}header p{margin:4px 0;color:#aab7df;font-size:13px;letter-spacing:2px}
+.hud{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px}.stat{background:#10152c;border:1px solid #26345f;border-radius:10px;padding:8px 13px;min-width:90px;box-shadow:0 0 13px #071b42}.stat small{display:block;color:#91a3d8;font-size:10px;letter-spacing:1px}.stat b{font-size:18px}
+.stage{position:relative;border:1px solid #00d9ff88;border-radius:15px;overflow:hidden;box-shadow:0 0 25px #007bff33, inset 0 0 25px #007bff22;background:#050817}
+canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;touch-action:none}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#050817c9;text-align:center;padding:20px}
+.panel{max-width:440px}.panel h2{font-size:clamp(24px,5vw,38px);color:var(--pink);text-shadow:0 0 15px #ff2bd6;margin:0 0 8px}.panel p{color:#d0d8f5;line-height:1.55;font-size:14px}
+button{border:1px solid var(--cyan);background:linear-gradient(135deg,#073d62,#19134d);color:white;border-radius:11px;padding:12px 22px;font-weight:800;letter-spacing:1px;box-shadow:0 0 15px #00d9ff55;cursor:pointer}
+button:active{transform:scale(.97)}.hint{font-size:12px;color:#8fa1d4;margin-top:12px}
+.controls{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:14px}.pad{display:grid;grid-template-columns:repeat(3,42px);grid-template-rows:repeat(2,38px);gap:4px}.pad button,.fire{padding:5px;font-size:17px;touch-action:none;user-select:none}.pad .up{grid-column:2}.pad .left{grid-column:1;grid-row:2}.pad .down{grid-column:2;grid-row:2}.pad .right{grid-column:3;grid-row:2}.fire{width:90px;height:75px;border-color:var(--pink);background:linear-gradient(135deg,#5a124f,#24104a);box-shadow:0 0 16px #ff2bd655}
+.note{text-align:center;color:#8290bd;font-size:11px;margin-top:10px}
+@media(min-width:700px){.controls{justify-content:center}.pad,.fire{display:none}.note:after{content:"  •  Move: WASD / Arrow Keys  •  Fire: SPACE"}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>JAAT BATTLE ARENA</h1><p>NEON SURVIVAL • ARCADE BATTLE</p></header>
+<div class="hud">
+ <div class="stat"><small>SCORE</small><b id="score">0</b></div>
+ <div class="stat"><small>WAVE</small><b id="wave">1</b></div>
+ <div class="stat"><small>HEALTH</small><b id="health">100</b></div>
+ <div class="stat"><small>BEST</small><b id="best">0</b></div>
+</div>
+<div class="stage">
+ <canvas id="game" width="960" height="540" aria-label="Neon arcade battle game"></canvas>
+ <div class="overlay" id="overlay"><div class="panel">
+  <h2 id="overlayTitle">READY, PLAYER?</h2>
+  <p id="overlayText">Survive the enemy drone waves. Move around the arena and launch energy shots. Collect no items, just stay sharp!</p>
+  <button id="start">START BATTLE</button>
+  <div class="hint">Desktop: WASD / Arrow Keys + SPACE<br>Mobile: use the direction pad + FIRE</div>
+ </div></div>
+</div>
+<div class="controls">
+ <div class="pad">
+  <button class="up" data-key="ArrowUp">▲</button>
+  <button class="left" data-key="ArrowLeft">◀</button>
+  <button class="down" data-key="ArrowDown">▼</button>
+  <button class="right" data-key="ArrowRight">▶</button>
+ </div>
+ <button class="fire" id="fireBtn">FIRE<br>✦</button>
+</div>
+<div class="note">Tip: Keep moving to avoid the glowing drones.</div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+const W=canvas.width,H=canvas.height;
+let running=false,score=0,wave=1,health=100,player,shots=[],enemies=[],enemyShots=[],particles=[],keys={},last=0,spawn=0,fireTimer=0,audio=null;
+let best=Number(localStorage.getItem('jaatBattleBest')||0);$('best').textContent=best;
+const rand=(a,b)=>Math.random()*(b-a)+a,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function sound(freq=440,duration=.07,type='sine'){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();let o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(.045,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+duration)}catch(e){}}
+function reset(){score=0;wave=1;health=100;shots=[];enemies=[];enemyShots=[];particles=[];spawn=0;fireTimer=0;player={x:W/2,y:H/2,r:16,speed:270,inv:0};updateHud()}
+function updateHud(){$('score').textContent=score;$('wave').textContent=wave;$('health').textContent=health;$('best').textContent=best}
+function burst(x,y,color,n=10){for(let i=0;i<n;i++)particles.push({x,y,vx:rand(-150,150),vy:rand(-150,150),life:rand(.2,.55),max:.55,color})}
+function spawnEnemy(){let side=Math.floor(Math.random()*4),x=side===0?0:side===1?W:rand(0,W),y=side===2?0:side===3?H:rand(0,H);let big=Math.random()<Math.min(.12+wave*.015,.32);enemies.push({x,y,r:big?22:14,hp:big?3:1,speed:rand(48,75)+wave*5,big,phase:rand(0,6.28)})}
+function shoot(){if(!running||fireTimer>0)return;let target=enemies.reduce((a,e)=>!a||Math.hypot(e.x-player.x,e.y-player.y)<Math.hypot(a.x-player.x,a.y-player.y)?e:a,null);let dx=target?target.x-player.x:1,dy=target?target.y-player.y:0,len=Math.hypot(dx,dy)||1;shots.push({x:player.x,y:player.y,vx:dx/len*560,vy:dy/len*560,r:5,life:1.2});fireTimer=.19;sound(660,.045,'triangle')}
+function endGame(){running=false;if(score>best){best=score;localStorage.setItem('jaatBattleBest',best)}updateHud();$('overlayTitle').textContent='BATTLE OVER';$('overlayText').textContent=`Final score: ${score} • Wave reached: ${wave}. Ready for another round?`;$('start').textContent='PLAY AGAIN';$('overlay').style.display='flex';sound(170,.35,'sawtooth')}
+function start(){reset();running=true;$('overlay').style.display='none';last=performance.now();requestAnimationFrame(loop);sound(520,.12)}
+function loop(t){if(!running)return;let dt=Math.min((t-last)/1000,.033);last=t;update(dt);draw();requestAnimationFrame(loop)}
+function update(dt){
+ let dx=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0),dy=(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0),l=Math.hypot(dx,dy)||1;
+ player.x=clamp(player.x+dx/l*player.speed*dt,player.r,W-player.r);player.y=clamp(player.y+dy/l*player.speed*dt,player.r,H-player.r);player.inv=Math.max(0,player.inv-dt);
+ fireTimer=Math.max(0,fireTimer-dt);if(keys[' ']||keys.Space||keys.fire)shoot();
+ spawn-=dt;if(spawn<=0){spawnEnemy();spawn=Math.max(.28,1.05-wave*.055)}
+ if(score>=wave*160)wave++;$('wave').textContent=wave;
+ for(let e of enemies){let vx=player.x-e.x,vy=player.y-e.y,d=Math.hypot(vx,vy)||1;e.x+=vx/d*e.speed*dt;e.y+=vy/d*e.speed*dt;e.phase+=dt*4;
+  if(d<e.r+player.r&&player.inv<=0){health-=e.big?16:10;player.inv=.7;burst(player.x,player.y,'#ff2bd6',14);sound(120,.13,'square');updateHud();if(health<=0){endGame();return}}
+ }
+ for(let s of shots){s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt}
+ for(let s of shots){for(let e of enemies){if(e.hp>0&&Math.hypot(s.x-e.x,s.y-e.y)<s.r+e.r){e.hp--;s.life=0;burst(s.x,s.y,'#00f5ff',4);if(e.hp<=0){score+=e.big?35:15;burst(e.x,e.y,e.big?'#ff2bd6':'#b8ff3b',e.big?20:12);sound(e.big?260:340,.08,'triangle')}break}}}
+ shots=shots.filter(s=>s.life>0&&s.x>-20&&s.x<W+20&&s.y>-20&&s.y<H+20);enemies=enemies.filter(e=>e.hp>0);
+ for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;p.vx*=.97;p.vy*=.97}particles=particles.filter(p=>p.life>0);
+ updateHud();
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#050817';ctx.fillRect(0,0,W,H);
+ ctx.strokeStyle='#17234a';ctx.lineWidth=1;for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ for(let i=0;i<35;i++){let x=(i*137)%W,y=(i*83)%H;ctx.fillStyle='#34416e';ctx.fillRect(x,y,2,2)}
+ for(let s of shots){ctx.shadowBlur=16;ctx.shadowColor='#00f5ff';ctx.fillStyle='#bfffff';ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0}
+ for(let e of enemies){ctx.save();ctx.translate(e.x,e.y);ctx.rotate(e.phase);ctx.shadowBlur=18;ctx.shadowColor=e.big?'#ff2bd6':'#ff5a9d';ctx.fillStyle=e.big?'#a51a91':'#ff438c';ctx.beginPath();ctx.moveTo(0,-e.r);ctx.lineTo(e.r*.9,e.r*.8);ctx.lineTo(-e.r*.9,e.r*.8);ctx.closePath();ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle='#ffd4f5';ctx.stroke();ctx.restore()}
+ for(let p of particles){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,4,4)}ctx.globalAlpha=1;
+ if(player){ctx.save();ctx.translate(player.x,player.y);ctx.shadowBlur=22;ctx.shadowColor='#00f5ff';ctx.fillStyle=player.inv>0&&Math.floor(player.inv*18)%2?'#fff':'#00dfff';ctx.beginPath();ctx.arc(0,0,player.r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#d7ffff';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#07172b';ctx.beginPath();ctx.arc(0,0,6,0,Math.PI*2);ctx.fill();ctx.restore()}
+ ctx.fillStyle='#8fa4d8';ctx.font='12px system-ui';ctx.fillText('JAAT GAMING ZONE',16,H-14);
+}
+$('start').addEventListener('click',start);
+window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();keys[e.key]=true;if(e.key===' ')keys.Space=true});
+window.addEventListener('keyup',e=>{keys[e.key]=false;if(e.key===' ')keys.Space=false});
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;b.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+const fire=$('fireBtn');fire.addEventListener('pointerdown',e=>{e.preventDefault();keys.fire=true;fire.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>fire.addEventListener(ev,()=>keys.fire=false));
+draw();
+})();
+</script>
+</body>
+</html>
